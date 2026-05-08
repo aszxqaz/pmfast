@@ -1,4 +1,4 @@
-module pmfast
+module github.com/aszxqaz/pmfast
 
 go 1.26.2
 
