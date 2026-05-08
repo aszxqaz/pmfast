@@ -1,8 +1,11 @@
 package pmfast
 
 import (
+	"encoding/json"
 	"errors"
 	"math/big"
+	"strconv"
+	"strings"
 )
 
 // BigIntString marshals big integers as JSON strings (e.g. "123").
@@ -42,6 +45,59 @@ const (
 	SignatureTypePOLY1271   SignatureType = 3
 )
 
+func (s *SignatureType) UnmarshalJSON(b []byte) error {
+	// Accept either a JSON number (0) or a string ("0", "0/int", "EOA", ...).
+	var n uint64
+	if err := json.Unmarshal(b, &n); err == nil {
+		*s = SignatureType(n)
+		return nil
+	}
+	var str string
+	if err := json.Unmarshal(b, &str); err != nil {
+		return err
+	}
+	return s.unmarshalFromString(str)
+}
+
+func (s *SignatureType) UnmarshalText(text []byte) error {
+	return s.unmarshalFromString(string(text))
+}
+
+func (s *SignatureType) unmarshalFromString(str string) error {
+	v := strings.TrimSpace(str)
+	if v == "" {
+		*s = 0
+		return nil
+	}
+	// Some config generators annotate with a suffix like "0/int".
+	if i := strings.IndexByte(v, '/'); i >= 0 {
+		v = strings.TrimSpace(v[:i])
+	}
+
+	switch strings.ToUpper(v) {
+	case "0", "EOA":
+		*s = SignatureTypeEOA
+		return nil
+	case "1", "POLY_PROXY", "PROXY":
+		*s = SignatureTypePolyProxy
+		return nil
+	case "2", "GNOSIS_SAFE", "SAFE":
+		*s = SignatureTypeGnosisSafe
+		return nil
+	case "3", "POLY_1271", "POLY1271", "DEPOSIT_WALLET":
+		*s = SignatureTypePOLY1271
+		return nil
+	}
+
+	// Fallback: parse integer-like strings.
+	n, err := strconv.ParseUint(v, 10, 8)
+	if err != nil {
+		return errors.New("invalid SignatureType")
+	}
+	*s = SignatureType(n)
+	return nil
+}
+
 const Bytes32Zero = "0x0000000000000000000000000000000000000000000000000000000000000000"
 
 type Side uint8
@@ -72,22 +128,22 @@ const (
 )
 
 type Order struct {
-	Maker         string        `json:"maker"`
-	Signer        string        `json:"signer"`
-	TokenID       BigIntString  `json:"tokenId"`
-	MakerAmount   BigIntString  `json:"makerAmount"`
-	TakerAmount   BigIntString  `json:"takerAmount"`
-	Side          Side          `json:"side"`
+	Maker       string       `json:"maker"`
+	Signer      string       `json:"signer"`
+	TokenID     BigIntString `json:"tokenId"`
+	MakerAmount BigIntString `json:"makerAmount"`
+	TakerAmount BigIntString `json:"takerAmount"`
+	Side        Side         `json:"side"`
 	// Expiration is a unix timestamp (seconds) as a string.
 	// In CLOB v2 it remains in the wire body (for GTD handling) but is not part of the
 	// EIP-712 signed Order struct.
-	Expiration string `json:"expiration"`
+	Expiration    string        `json:"expiration"`
 	Signature     string        `json:"signature"`
 	Salt          BigIntNumber  `json:"salt"`
 	SignatureType SignatureType `json:"signatureType"`
 	// Timestamp is a unix timestamp (milliseconds) as a string. It participates in
 	// the CLOB v2 EIP-712 signed order struct and is used for order uniqueness.
-	Timestamp     string        `json:"timestamp"`
+	Timestamp string `json:"timestamp"`
 	// Metadata is reserved for future use (wire field). The signed struct uses bytes32.
 	// For v2 compatibility, default to empty string.
 	Metadata string `json:"metadata"`
